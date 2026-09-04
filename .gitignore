@@ -1,0 +1,64 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.env
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Model artifacts (large, do not commit)
+*.pkl
+*.bin
+*.safetensors
+models/weights/
+
+# Data
+data/raw/
+data/cache/
+*.jpg
+*.jpeg
+*.png
+!data/samples/**
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+.next/
+out/
+.turbo/
+.cache/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.DS_Store
+Thumbs.db
+
+# Docker
+.docker/
+
+# Logs
+logs/
+*.log
+
+# Coverage
+.coverage
+coverage.xml
+htmlcov/
+
+# HuggingFace cache
+.huggingface/
