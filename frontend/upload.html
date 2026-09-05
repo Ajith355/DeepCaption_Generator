@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepCaption — Upload</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="aurora"><div class="blob"></div></div>
+    <div class="grain"></div>
+
+    <header class="header">
+        <a href="index.html" class="brand">
+            <span class="mark">🖼</span>
+            <span>DeepCaption</span>
+        </a>
+        <nav class="nav">
+            <a href="index.html">Home</a>
+            <a href="upload.html" class="active">Upload</a>
+        </nav>
+    </header>
+
+    <main class="upload-wrap">
+        <section class="card animate">
+            <h2>Upload your image</h2>
+            <p class="card-sub">Drop a photo and get an AI-written caption</p>
+
+            <label for="file-upload">
+                <div id="drop" class="drop">
+                    <span class="icon">📁</span>
+                    <span class="text">Click to browse or drag an image here</span>
+                    <span class="hint">JPG, PNG or WebP · up to 10 MB</span>
+                </div>
+            </label>
+            <input type="file" id="file-upload" accept="image/*" style="display: none;">
+
+            <div id="preview-wrap" class="preview-wrap">
+                <img id="preview" alt="Uploaded image preview">
+                <button type="button" id="copy-btn" class="copy-btn">⧉ Copy</button>
+                <div class="spinner" id="spinner"></div>
+                <div id="caption-overlay" class="caption-overlay"></div>
+            </div>
+
+            <button id="submit-btn" class="btn">Generate Caption</button>
+            <div id="status" class="status"></div>
+
+            <a href="index.html" class="back">← Back to Home</a>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <span>&copy; 2026 DeepCaption</span>
+        <nav class="links">
+            <a href="index.html">Home</a>
+            <span aria-hidden="true">·</span>
+            <a href="upload.html">Try It</a>
+            <span aria-hidden="true">·</span>
+            <a href="#">About</a>
+        </nav>
+    </footer>
+
+    <script>
+        const fileInput = document.getElementById('file-upload');
+        const drop = document.getElementById('drop');
+        const previewWrap = document.getElementById('preview-wrap');
+        const preview = document.getElementById('preview');
+        const spinner = document.getElementById('spinner');
+        const captionOverlay = document.getElementById('caption-overlay');
+        const copyBtn = document.getElementById('copy-btn');
+        const submitBtn = document.getElementById('submit-btn');
+        const status = document.getElementById('status');
+
+        let selectedFile = null;
+        let currentCaption = '';
+
+        function resetCopy() {
+            copyBtn.classList.remove('visible', 'copied');
+            copyBtn.textContent = '⧉ Copy';
+        }
+
+        function setImage(file) {
+            selectedFile = file;
+            preview.src = URL.createObjectURL(file);
+            previewWrap.classList.add('visible');
+            captionOverlay.textContent = '';
+            currentCaption = '';
+            resetCopy();
+            status.textContent = '';
+            status.classList.remove('error');
+        }
+
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files[0]) setImage(fileInput.files[0]);
+        });
+
+        ['dragover', 'dragenter'].forEach(evt =>
+            drop.addEventListener(evt, e => {
+                e.preventDefault();
+                drop.classList.add('dragover');
+            })
+        );
+
+        ['dragleave', 'drop'].forEach(evt =>
+            drop.addEventListener(evt, e => {
+                e.preventDefault();
+                drop.classList.remove('dragover');
+            })
+        );
+
+        drop.addEventListener('drop', e => {
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) setImage(file);
+        });
+
+        submitBtn.addEventListener('click', async () => {
+            if (!selectedFile) {
+                status.textContent = 'Please choose an image first.';
+                return;
+            }
+
+            submitBtn.disabled = true;
+            spinner.classList.add('on');
+            captionOverlay.textContent = '';
+            currentCaption = '';
+            resetCopy();
+            status.textContent = '';
+            status.classList.remove('error');
+
+            const form = new FormData();
+            form.append('image', selectedFile);
+
+            try {
+                const res = await fetch('/caption', { method: 'POST', body: form });
+                if (!res.ok) throw new Error('Server error ' + res.status);
+                const data = await res.json();
+                currentCaption = data.caption;
+                captionOverlay.textContent = currentCaption;
+                copyBtn.classList.add('visible');
+            } catch (err) {
+                status.textContent = 'Something went wrong: ' + err.message;
+                status.classList.add('error');
+            } finally {
+                submitBtn.disabled = false;
+                spinner.classList.remove('on');
+            }
+        });
+
+        copyBtn.addEventListener('click', async () => {
+            if (!currentCaption) return;
+            try {
+                await navigator.clipboard.writeText(currentCaption);
+                copyBtn.textContent = 'Copied ✓';
+                copyBtn.classList.add('copied');
+                setTimeout(() => {
+                    copyBtn.textContent = '⧉ Copy';
+                    copyBtn.classList.remove('copied');
+                }, 1500);
+            } catch {
+                status.textContent = 'Could not access the clipboard.';
+                status.classList.add('error');
+            }
+        });
+    </script>
+</body>
+</html>
