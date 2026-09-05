@@ -17,7 +17,6 @@ build/
 *.pkl
 *.bin
 *.safetensors
-models/weights/
 
 # Data
 data/raw/
