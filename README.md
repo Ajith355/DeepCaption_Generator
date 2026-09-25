@@ -57,8 +57,13 @@ on your own machine (CPU or GPU).
 - **Drag-and-drop image upload** with live preview (JPG / PNG / WebP).
 - **Automatic caption generation** using a BLIP transformer model.
 - **On-image caption overlay** — the caption is rendered over the bottom of the
-  photo in an elegant, Times New Roman–styled caption bar.
+  photo in a frosted caption bar.
 - **One-click Copy button** to send the caption to the clipboard.
+- **6 caption styles** — rewrite the same caption as Neutral, Formal, Casual,
+  Poetic, Alt-text, or Social Media without re-running the model.
+- **Batch gallery mode** — upload multiple images at once; each gets a caption in
+  a visual grid gallery.
+- **Export results** — download all captions as **JSON, CSV, Markdown, or TXT**.
 - **Post-processed, properly punctuated output** — sentences start with a capital
   letter and end with a period, with duplicate words and repeated phrases cleaned up.
 - **GPU-aware inference** — automatically uses CUDA if available, otherwise falls
@@ -70,10 +75,11 @@ on your own machine (CPU or GPU).
 
 | Step | What the user does | What the app does |
 |------|--------------------|-------------------|
-| 1 | Upload / drag an image | Shows a live preview on the card |
-| 2 | Click **Generate Caption** | Runs the image through the BLIP model |
-| 3 | Read the caption | Caption is polished and displayed on the image |
-| 4 | Click **Copy** | Caption is copied to the clipboard |
+| 1 | Upload / drag one **or more** images | Shows live previews in a grid |
+| 2 | Pick a **caption style** (Neutral / Formal / Casual / Poetic / Alt-text / Social) | Applies the chosen rewrite to every caption |
+| 3 | Click **Generate Captions** | Runs each image through the BLIP model |
+| 4 | Read the captions | Each caption is polished, styled, and overlaid on its image |
+| 5 | Click **Export** | Saves all captions as JSON, CSV, Markdown, or TXT |
 
 ---
 
@@ -147,21 +153,38 @@ stutter words. A small `polish()` function fixes this deterministically:
 Together with `no_repeat_ngram_size`, this produces clean, complete sentences
 instead of raw token dumps.
 
+### Caption Styles — rewriting Without Re-inference
+
+Instead of running the expensive model six times, a fast `apply_style()`
+rewrites the polished caption with deterministic text rules:
+
+| Style | Example |
+|-------|---------|
+| Neutral | `A dog running on a beach.` |
+| Formal | `A dog appears to be running on the beach.` |
+| Casual | `A dog is totally running on a beach!` |
+| Poetic | `* A dog running on a beach. *` |
+| Alt-text | `Image description: a dog running on a beach.` |
+| Social | `A dog running on a beach. #AI #Caption #DeepCaption` |
+
+This gives the demo a *feature without a cost*: the rewriting is pure string
+manipulation, so switching styles is instant even on CPU.
+
 ---
 
 ## 🏗️ System Architecture
 
 ```
-┌─────────────┐     POST /caption     ┌──────────────────────────────┐
-│  Browser    │  ─────────────────►   │       FastAPI server          │
-│  (frontend) │                       │  served on localhost:8000     │
-│             │                       │  • serves static frontend     │
-│ index.html  │                       │  • loads BLIP model once      │
-│ upload.html │  ◄────── JSON ─────── │  • /caption → caption          │
-└─────────────┘                       └──────────────────────────────┘
-        ▲                                      │
-        │  static files (style.css)            ▼
-        └──────────────────────────  models/DL_Project.pkl (BLIP)
+┌─────────────┐   POST /caption-batch   ┌──────────────────────────────┐
+│  Browser    │  ─────────────────────► │       FastAPI server          │
+│  (frontend) │  POST /caption          │  served on localhost:8000     │
+│             │  ─────────────────────► │  • serves static frontend     │
+│ index.html  │                         │  • loads BLIP model once      │
+│ upload.html │  ◄────── JSON ───────── │  • /caption → caption          │
+└─────────────┘                         │  • /caption-batch → captions   │
+        ▲                               │    + styles                   │
+        │  static files (style.css)     └──────────────────────────────┘
+        └──────────────────────────────  models/DL_Project.pkl (BLIP)
 ```
 
 The FastAPI app **mounts the `frontend/` folder as static files**, so the page and
@@ -183,11 +206,11 @@ needed for development.
 ```
 image_caption_generator/
 ├── backend/
-│   ├── app.py              # FastAPI server + /caption endpoint + polish()
+│   ├── app.py              # FastAPI server + caption endpoints + polish()
 │   └── requirements.txt    # Python dependencies
 ├── frontend/
 │   ├── index.html          # Landing page
-│   ├── upload.html         # Upload + caption page
+│   ├── upload.html         # Batch upload + caption gallery page
 │   └── style.css           # Shared design system
 ├── models/
 │   └── DL_Project.pkl      # Pickled BLIP model (NOT committed — 855 MB)
@@ -293,6 +316,39 @@ curl -X POST http://localhost:8000/caption -F "image=@photo.jpg"
 }
 ```
 
+### `POST /caption-batch`
+
+Uploads one or more images and returns a caption (plus a styled version) for each.
+
+| Field    | Type   | Required | Notes                                          |
+|----------|--------|----------|------------------------------------------------|
+| `images` | file[]  | ✅        | One or more multipart files                    |
+| `style`  | string | ❌        | `neutral` · `formal` · `casual` · `poetic` · `alt-text` · `social` (default `neutral`) |
+
+**Request:**
+
+```bash
+curl -X POST http://localhost:8000/caption-batch \
+     -F "images=@photo1.jpg" -F "images=@photo2.jpg" -F "style=social"
+```
+
+**Response (200 OK):**
+
+```json
+{
+  "results": [
+    {
+      "filename": "photo1.jpg",
+      "caption": "A red car parked on a quiet suburban street.",
+      "styled": "A red car parked on a quiet suburban street. #AI #Caption #DeepCaption"
+    }
+  ]
+}
+```
+
+The frontend turns the same results into JSON (`captions.json`), CSV
+(`captions.csv`), Markdown (`captions.md`), or plain text (`captions.txt`) exports.
+
 ## ⚠️ Limitations
 
 - Model output quality depends on the uploaded image; very abstract or noisy images
@@ -306,7 +362,7 @@ curl -X POST http://localhost:8000/caption -F "image=@photo.jpg"
 
 - Switch to BLIP-2 or a large vision-language model for richer captions.
 - Add **generation options** (caption length, temperature, novelty).
-- Batch/upload multiple images at once.
+- Download results as a combined **PDF/PPTX** report.
 - Multilingual captions.
 - REST hardening: file-type validation, size limits, and request rate limiting.
 

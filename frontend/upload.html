@@ -26,27 +26,36 @@
 
     <main class="upload-wrap">
         <section class="card animate">
-            <h2>Upload your image</h2>
-            <p class="card-sub">Drop a photo and get an AI-written caption</p>
+            <header class="card-head">
+                <h2>Upload images</h2>
+                <p class="card-sub">Drop one or more photos and get AI-written captions</p>
+            </header>
 
-            <label for="file-upload">
-                <div id="drop" class="drop">
-                    <span class="icon">📁</span>
-                    <span class="text">Click to browse or drag an image here</span>
-                    <span class="hint">JPG, PNG or WebP · up to 10 MB</span>
-                </div>
+            <label for="file-upload" class="drop" id="drop">
+                <span class="icon">📁</span>
+                <span class="text">Click to browse or drag images here</span>
+                <span class="hint">JPG, PNG or WebP · multiple files · up to 10 MB each</span>
             </label>
-            <input type="file" id="file-upload" accept="image/*" style="display: none;">
+            <input type="file" id="file-upload" accept="image/*" multiple style="display: none;">
 
-            <div id="preview-wrap" class="preview-wrap">
-                <img id="preview" alt="Uploaded image preview">
-                <button type="button" id="copy-btn" class="copy-btn">⧉ Copy</button>
-                <div class="spinner" id="spinner"></div>
-                <div id="caption-overlay" class="caption-overlay"></div>
+            <div class="controls">
+                <div class="style-picker">
+                    <label for="style-select" class="sr-only">Caption style</label>
+                    <select id="style-select">
+                        <option value="neutral">Neutral</option>
+                        <option value="poetic">Poetic</option>
+                        <option value="alt-text">Alt Text</option>
+                        <option value="social">Social Media</option>
+                    </select>
+                </div>
+                <button id="generate-btn" class="btn" disabled>Generate Captions</button>
             </div>
 
-            <button id="submit-btn" class="btn">Generate Caption</button>
             <div id="status" class="status"></div>
+
+            <section id="gallery" class="gallery" hidden>
+                <div id="grid" class="grid"></div>
+            </section>
 
             <a href="index.html" class="back">← Back to Home</a>
         </section>
@@ -66,35 +75,118 @@
     <script>
         const fileInput = document.getElementById('file-upload');
         const drop = document.getElementById('drop');
-        const previewWrap = document.getElementById('preview-wrap');
-        const preview = document.getElementById('preview');
-        const spinner = document.getElementById('spinner');
-        const captionOverlay = document.getElementById('caption-overlay');
-        const copyBtn = document.getElementById('copy-btn');
-        const submitBtn = document.getElementById('submit-btn');
+        const styleSelect = document.getElementById('style-select');
+        const generateBtn = document.getElementById('generate-btn');
         const status = document.getElementById('status');
+        const gallery = document.getElementById('gallery');
+        const grid = document.getElementById('grid');
 
-        let selectedFile = null;
-        let currentCaption = '';
+        let files = [];
+        let generated = false;
 
-        function resetCopy() {
-            copyBtn.classList.remove('visible', 'copied');
-            copyBtn.textContent = '⧉ Copy';
+        function updateUI() {
+            generateBtn.disabled = files.length === 0;
+            generateBtn.textContent = files.length === 0
+                ? 'Generate Captions'
+                : `Generate Captions (${files.length})`;
+            drop.classList.toggle('has-files', files.length > 0);
         }
 
-        function setImage(file) {
-            selectedFile = file;
-            preview.src = URL.createObjectURL(file);
-            previewWrap.classList.add('visible');
-            captionOverlay.textContent = '';
-            currentCaption = '';
-            resetCopy();
-            status.textContent = '';
+        function setFiles(newFiles) {
+            files = Array.from(newFiles).filter(f => f.type.startsWith('image/'));
+            updateUI();
+            renderPreviews();
+        }
+
+        function renderPreviews() {
+            if (files.length === 0) {
+                gallery.hidden = true;
+                grid.innerHTML = '';
+                generated = false;
+                return;
+            }
+            gallery.hidden = false;
+            grid.innerHTML = files.map((file, idx) => `
+                <figure class="gallery-item" data-index="${idx}">
+                    <div class="item-preview">
+                        <img src="${URL.createObjectURL(file)}" alt="${file.name}" loading="lazy">
+                        <div class="spinner" hidden></div>
+                        <figcaption class="item-caption" hidden></figcaption>
+                        <button type="button" class="copy-btn" hidden>⧉ Copy</button>
+                    </div>
+                </figure>
+            `).join('');
+        }
+
+        function showItemSpinner(idx, show) {
+            const item = grid.children[idx];
+            if (!item) return;
+            item.querySelector('.spinner').hidden = !show;
+            item.querySelector('.item-caption').hidden = show;
+            item.querySelector('.copy-btn').hidden = show;
+        }
+
+        function setItemCaption(idx, styled) {
+            const item = grid.children[idx];
+            if (!item) return;
+            const captionEl = item.querySelector('.item-caption');
+            captionEl.textContent = styled;
+            captionEl.hidden = false;
+            item.querySelector('.spinner').hidden = true;
+            item.querySelector('.copy-btn').hidden = false;
+            item.querySelector('.copy-btn').onclick = async () => {
+                await navigator.clipboard.writeText(styled);
+                const btn = item.querySelector('.copy-btn');
+                btn.textContent = 'Copied ✓';
+                btn.classList.add('copied');
+                setTimeout(() => {
+                    btn.textContent = '⧉ Copy';
+                    btn.classList.remove('copied');
+                }, 1500);
+            };
+            generated = true;
+        }
+
+        function setItemError(idx, msg) {
+            const item = grid.children[idx];
+            if (!item) return;
+            item.querySelector('.spinner').hidden = true;
+            item.querySelector('.item-caption').textContent = msg;
+            item.querySelector('.item-caption').style.color = '#fca5a5';
+            item.querySelector('.item-caption').hidden = false;
+        }
+
+        async function generateAll() {
+            if (files.length === 0) return;
+
+            generateBtn.disabled = true;
+            status.textContent = `Processing ${files.length} image${files.length > 1 ? 's' : ''}…`;
             status.classList.remove('error');
+
+            const form = new FormData();
+            files.forEach(f => form.append('images', f));
+            form.append('style', styleSelect.value);
+
+            try {
+                const res = await fetch('/caption-batch', { method: 'POST', body: form });
+                if (!res.ok) throw new Error('Server error ' + res.status);
+                const data = await res.json();
+
+                data.results.forEach((r, i) => {
+                    setItemCaption(i, r.styled);
+                });
+
+                status.textContent = `Done — ${data.results.length} caption${data.results.length > 1 ? 's' : ''} generated.`;
+            } catch (err) {
+                status.textContent = 'Something went wrong: ' + err.message;
+                status.classList.add('error');
+            } finally {
+                generateBtn.disabled = false;
+            }
         }
 
         fileInput.addEventListener('change', () => {
-            if (fileInput.files[0]) setImage(fileInput.files[0]);
+            if (fileInput.files.length) setFiles(fileInput.files);
         });
 
         ['dragover', 'dragenter'].forEach(evt =>
@@ -112,57 +204,14 @@
         );
 
         drop.addEventListener('drop', e => {
-            const file = e.dataTransfer.files[0];
-            if (file && file.type.startsWith('image/')) setImage(file);
+            const newFiles = e.dataTransfer.files;
+            if (newFiles.length) setFiles(newFiles);
         });
 
-        submitBtn.addEventListener('click', async () => {
-            if (!selectedFile) {
-                status.textContent = 'Please choose an image first.';
-                return;
-            }
+        generateBtn.addEventListener('click', generateAll);
 
-            submitBtn.disabled = true;
-            spinner.classList.add('on');
-            captionOverlay.textContent = '';
-            currentCaption = '';
-            resetCopy();
-            status.textContent = '';
-            status.classList.remove('error');
-
-            const form = new FormData();
-            form.append('image', selectedFile);
-
-            try {
-                const res = await fetch('/caption', { method: 'POST', body: form });
-                if (!res.ok) throw new Error('Server error ' + res.status);
-                const data = await res.json();
-                currentCaption = data.caption;
-                captionOverlay.textContent = currentCaption;
-                copyBtn.classList.add('visible');
-            } catch (err) {
-                status.textContent = 'Something went wrong: ' + err.message;
-                status.classList.add('error');
-            } finally {
-                submitBtn.disabled = false;
-                spinner.classList.remove('on');
-            }
-        });
-
-        copyBtn.addEventListener('click', async () => {
-            if (!currentCaption) return;
-            try {
-                await navigator.clipboard.writeText(currentCaption);
-                copyBtn.textContent = 'Copied ✓';
-                copyBtn.classList.add('copied');
-                setTimeout(() => {
-                    copyBtn.textContent = '⧉ Copy';
-                    copyBtn.classList.remove('copied');
-                }, 1500);
-            } catch {
-                status.textContent = 'Could not access the clipboard.';
-                status.classList.add('error');
-            }
+        styleSelect.addEventListener('change', () => {
+            if (generated) generateAll();
         });
     </script>
 </body>

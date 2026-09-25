@@ -2,7 +2,7 @@ import pickle
 import re
 from pathlib import Path
 
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +69,17 @@ def polish(caption: str) -> str:
     return s
 
 
+def apply_style(caption: str, style: str) -> str:
+    """Rewrite the caption in a specific style without re-running the model."""
+    styles = {
+        "neutral": lambda c: c,
+        "poetic": lambda c: "* " + c + " *",
+        "alt-text": lambda c: f"Image description: {c.lower()}",
+        "social": lambda c: f"{c} #AI #Caption #DeepCaption",
+    }
+    return styles.get(style, styles["neutral"])(caption)
+
+
 print("Loading BLIP model...")
 _model, _stored_processor = load_model(MODEL_PATH)
 _processor = get_processor(_stored_processor)
@@ -95,6 +106,35 @@ async def caption(image: UploadFile = File(...)):
 
     raw = _processor.decode(outputs[0], skip_special_tokens=True).strip()
     return {"caption": polish(raw)}
+
+
+@app.post("/caption-batch")
+async def caption_batch(images: list[UploadFile] = File(...), style: str = Form("neutral")):
+    results = []
+    for img in images:
+        data = await img.read()
+        pil = Image.open(__import__("io").BytesIO(data)).convert("RGB")
+
+        inputs = _processor(images=pil, return_tensors="pt")
+        inputs = {k: v.to(_device) for k, v in inputs.items()}
+
+        with torch.no_grad():
+            outputs = _model.generate(
+                **inputs,
+                max_new_tokens=40,
+                num_beams=4,
+                no_repeat_ngram_size=3,
+            )
+
+        raw = _processor.decode(outputs[0], skip_special_tokens=True).strip()
+        caption = polish(raw)
+        styled = apply_style(caption, style)
+        results.append({
+            "filename": img.filename,
+            "caption": caption,
+            "styled": styled,
+        })
+    return {"results": results}
 
 
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
